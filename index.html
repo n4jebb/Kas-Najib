@@ -24,7 +24,7 @@ table{font-size:10px;margin-bottom:10px}th,td{border:1px solid #999}thead{displa
 h1{text-align:center}.ttd{width:220px;margin:28px 0 0 auto;text-align:center}.ttd div{height:70px}}
 </style></head><body>
 <main>
-<h1>Catatan Uang Najeb</h1>
+<h1>money jeep</h1>
 <div class="total">Total saldo sekarang<b id="total"></b><span id="minggu"></span></div>
 <div class="g wrap" id="dompet"></div>
 
@@ -47,9 +47,10 @@ h1{text-align:center}.ttd{width:220px;margin:28px 0 0 auto;text-align:center}.tt
 
 <section><h2>Saldo awal</h2><form id="fa" class="g"></form></section>
 
-<section><h2>Backup data</h2>
-<div class="row"><button id="json">Backup JSON</button><button id="csv">Ekspor CSV</button><button id="pilih">Restore JSON</button><input type="file" id="file" accept=".json" class="hide"></div>
-<p>Data tersimpan di browser perangkat ini. Untuk pindah perangkat, unduh Backup JSON lalu Restore di perangkat baru.</p></section>
+<section><h2>Sinkronisasi dan backup</h2>
+<div class="g"><label>URL Web App Apps Script<input id="url" type="url"></label></div>
+<div class="row"><button class="p" id="sambung">Hubungkan</button><button id="salin">Salin tautan perangkat</button><button id="json">Backup JSON</button><button id="csv">Ekspor CSV</button><button id="pilih">Restore JSON</button><input type="file" id="file" accept=".json" class="hide"></div>
+<p id="status">Data tersimpan di perangkat ini.</p></section>
 </main>
 <div id="laporan"></div>
 
@@ -67,7 +68,8 @@ const mg=t=>Math.ceil(+t.slice(8)/7);
 const opsi=a=>a.map(x=>`<option>${esc(x)}</option>`).join('');
 const baca=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 let data=baca('kas',{awal:{BNI:0,SeaBank:0,Cash:0},tx:[]});
-let editId=null,chart;
+let cfg=baca('kascfg',{url:'',key:'',rev:0,dirty:false});
+let editId=null,chart,sibuk=false;
 
 function saldo(sampai='9999'){
   const s={...data.awal};
@@ -122,10 +124,40 @@ function formAwal(){
   $('fa').innerHTML=W.map(w=>`<label>${w}<input type="number" step="1" name="${w}" value="${+data.awal[w]||0}"></label>`).join('')+'<div class="row"><button class="p">Simpan saldo awal</button></div>';
 }
 function simpanLokal(){
-  try{localStorage.setItem('kas',JSON.stringify(data));}
+  try{localStorage.setItem('kas',JSON.stringify(data));localStorage.setItem('kascfg',JSON.stringify(cfg))}
   catch{alert('Penyimpanan browser gagal. Segera lakukan Backup JSON.')}
 }
-function ubah(){simpanLokal();render()}
+function ubah(){cfg.dirty=true;cfg.ubahan=(cfg.ubahan||0)+1;simpanLokal();render();sinkron()}
+
+async function api(body){
+  const r=await fetch(cfg.url,{method:'POST',body:JSON.stringify({...body,key:cfg.key})});
+  const j=await r.json();
+  if(j.error)throw new Error(j.error);
+  return j;
+}
+async function sinkron(){
+  if(!cfg.url||sibuk)return;
+  sibuk=true;$('status').textContent='Menyinkronkan...';
+  let ok=false;
+  try{
+    const s=await api({aksi:'ambil'});
+    if(s.rev!==cfg.rev&&s.data){
+      const kosong=!data.tx.length&&W.every(w=>!data.awal[w]);
+      const pakaiServer=(!cfg.dirty&&cfg.rev>0)||kosong||confirm('Data di Google Sheets berbeda.\nOK = pakai data Sheets (data di perangkat ini diganti).\nBatal = timpa Sheets dengan data perangkat ini.');
+      if(pakaiServer){data=s.data;cfg.dirty=false;formAwal();if(editId)reset();render()}else cfg.dirty=true;
+      cfg.rev=s.rev;
+    }else if(!s.data){cfg.rev=s.rev;cfg.dirty=true}
+    if(cfg.dirty){
+      const n=cfg.ubahan;
+      const j=await api({aksi:'simpan',rev:cfg.rev,data});
+      cfg.rev=j.rev;cfg.dirty=n!==cfg.ubahan;
+    }
+    simpanLokal();ok=true;
+    $('status').textContent='Tersinkron '+new Date().toLocaleTimeString('id-ID');
+  }catch(e){$('status').textContent='Belum tersinkron: '+e.message+'. Data tetap ada di perangkat ini.'}
+  sibuk=false;
+  if(ok&&cfg.dirty)sinkron();
+}
 
 $('f').onsubmit=e=>{
   e.preventDefault();
@@ -198,11 +230,42 @@ $('file').onchange=async e=>{
   e.target.value='';
 };
 
+$('sambung').onclick=()=>{
+  if($('url').value.trim()!==cfg.url)cfg.rev=0;
+  cfg.url=$('url').value.trim();siapkanKunci();simpanLokal();sinkron();
+};
+function siapkanKunci(){
+  if((cfg.key||'').length<20)cfg.key=Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join('');
+}
+$('salin').onclick=async()=>{
+  if(!cfg.url)return alert('Hubungkan dulu dengan URL Apps Script.');
+  const link=location.href.split('#')[0]+'#s='+btoa(JSON.stringify([cfg.url,cfg.key]));
+  try{await navigator.clipboard.writeText(link);alert('Tautan disalin. Kirim hanya ke perangkatmu sendiri.')}
+  catch{prompt('Salin tautan ini:',link)}
+};
+function bacaTautan(){
+  if(!location.hash.startsWith('#s='))return;
+  try{
+    const [url,key]=JSON.parse(atob(location.hash.slice(3)));
+    if(url.startsWith('https://script.google.com/')&&confirm('Hubungkan perangkat ini ke data dari tautan? Lanjutkan hanya jika tautan ini milikmu.')){
+      if(url!==cfg.url)cfg.rev=0;
+      cfg.url=url;cfg.key=key;simpanLokal();
+    }
+  }catch{alert('Tautan perangkat tidak valid.')}
+  history.replaceState(null,'',location.pathname);
+}
+window.onhashchange=()=>location.reload();
+
 $('asal').innerHTML=$('ke').innerHTML=opsi(W);$('ke').selectedIndex=2;
 $('kat').innerHTML=opsi(Object.keys(K));
 $('bln').innerHTML=B.map((b,i)=>`<option value="${i}">${b}</option>`).join('');
 $('bln').value=new Date().getMonth();$('thn').value=new Date().getFullYear();$('tgl').value=hari();
 $('jenis').onchange=$('item').onchange=aturForm;$('kat').onchange=isiItem;
 $('bln').onchange=$('thn').onchange=render;$('batal').onclick=reset;
-isiItem();formAwal();render();
+bacaTautan();if(cfg.url)siapkanKunci();
+$('url').value=cfg.url;
+isiItem();formAwal();render();sinkron();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sinkron()});
+setInterval(()=>{if(!document.hidden)sinkron()},30000);
+window.addEventListener('online',sinkron);
 </script></body></html>
