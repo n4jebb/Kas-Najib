@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Buku Kas Anak Kos</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#eef3f2;--card:#fff;--ink:#12302e;--mut:#5b7270;--line:#d3dfdd;--pri:#0f6b62;--red:#b3362c;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1b1a;--card:#162826;--ink:#e6f0ee;--mut:#9ab3b0;--line:#2b423f;--pri:#2f9e91;--red:#ef8178;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'Plus Jakarta Sans',system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:16px}h1{font-size:1.3rem;margin:4px 0 12px}h2{font-size:1.05rem;margin:0 0 10px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.total{background:var(--pri);color:#fff;border-radius:16px;padding:18px}.total b{display:block;font-size:2rem;font-weight:800}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.dompet{background:var(--card);border:1px solid var(--line);border-top:6px solid var(--pri);border-radius:6px 6px 14px 14px;padding:10px 12px}.dompet b{display:block;font-size:1.15rem}
+.wrap{margin:10px 0 14px}label{display:block;font-size:.85rem;color:var(--mut)}
+input,select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);max-width:100%}
+label input,label select{width:100%}button{cursor:pointer;font-weight:600}.p{background:var(--pri);border-color:var(--pri);color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.85rem}th,td{padding:6px;border-bottom:1px solid var(--line);text-align:left}
+.n{text-align:right;white-space:nowrap}.out{color:var(--red)}.in{color:var(--pri)}.hide,#laporan{display:none}
+@media print{@page{size:A4;margin:14mm}
+:root{--line:#999}body{background:#fff;color:#000;font-size:11px}main{display:none}#laporan{display:block}
+table{font-size:10px;margin-bottom:10px}th,td{border:1px solid #999}thead{display:table-header-group}tr,.ttd{break-inside:avoid}
+h1{text-align:center}.ttd{width:220px;margin:28px 0 0 auto;text-align:center}.ttd div{height:70px}}
+</style></head><body>
+<main>
+<h1>Buku Kas Anak Kos</h1>
+<div class="total">Total saldo sekarang<b id="total"></b><span id="minggu"></span></div>
+<div class="g wrap" id="dompet"></div>
+
+<section><h2 id="judulForm">Catat transaksi</h2>
+<form id="f" class="g">
+<label>Jenis<select id="jenis"><option value="keluar">Pengeluaran</option><option value="masuk">Pemasukan</option><option value="transfer">Transfer antar dompet</option></select></label>
+<label>Tanggal<input type="date" id="tgl" required></label>
+<label><span id="lblDompet">Sumber dompet</span><select id="asal"></select></label>
+<label class="t">Ke dompet<select id="ke"></select></label>
+<label class="k">Kategori<select id="kat"></select></label>
+<label class="k">Item<select id="item"></select></label>
+<label class="m">Keterangan<input id="ket" maxlength="100"></label>
+<label>Nominal (Rp)<input type="number" id="nom" min="1" step="1" inputmode="numeric" required></label>
+<div class="row"><button class="p">Simpan</button><button type="button" id="batal" class="hide">Batal edit</button></div>
+</form></section>
+
+<section><h2>Riwayat dan laporan</h2>
+<div class="row"><select id="bln" aria-label="Bulan"></select><input type="number" id="thn" aria-label="Tahun" min="2000" max="2100" style="width:100px"><button class="p" id="cetak">Cetak Laporan Bulanan (PDF)</button></div>
+<p id="ringkas"></p><div style="height:260px"><canvas id="grafik"></canvas></div><div id="riwayat" class="scroll"></div></section>
+
+<section><h2>Saldo awal</h2><form id="fa" class="g"></form></section>
+
+<section><h2>Backup data</h2>
+<div class="row"><button id="json">Backup JSON</button><button id="csv">Ekspor CSV</button><button id="pilih">Restore JSON</button><input type="file" id="file" accept=".json" class="hide"></div>
+<p>Data tersimpan di browser perangkat ini. Untuk pindah perangkat, unduh Backup JSON lalu Restore di perangkat baru.</p></section>
+</main>
+<div id="laporan"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const W=['BNI','SeaBank','Cash'], B=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+const K={'Keperluan Kos & Mandi':['Sabun cuci muka','Sabun mandi','Odol/Sikat gigi','Sabun cuci baju','Sabun cuci piring','Sampo'],
+'Tagihan & Rutinitas':['Laundry','Token Listrik','Kuota Internet'],
+'Transportasi & Kendaraan':['Bensin','Oli mesin','Oli gardan','Tambal ban/Servis ringan'],
+'Konsumsi & Makan':['Air Galon','Beras','Lauk pauk','Mie instan','Makan harian','Kopi/Jajan']};
+const rp=n=>(n<0?'-':'')+'Rp'+Math.abs(n).toLocaleString('id-ID');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const hari=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const mg=t=>Math.ceil(+t.slice(8)/7);
+const opsi=a=>a.map(x=>`<option>${esc(x)}</option>`).join('');
+const baca=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+let data=baca('kas',{awal:{BNI:0,SeaBank:0,Cash:0},tx:[]});
+let editId=null,chart;
+
+function saldo(sampai='9999'){
+  const s={...data.awal};
+  for(const t of data.tx){
+    if(t.tgl>sampai)continue;
+    if(t.jenis==='masuk')s[t.dompet]+=t.nom;
+    else{s[t.dompet]-=t.nom;if(t.jenis==='transfer')s[t.ke]+=t.nom}
+  }
+  return s;
+}
+const jumlah=(a,j)=>a.filter(t=>t.jenis===j).reduce((n,t)=>n+t.nom,0);
+const periode=()=>$('thn').value+'-'+String(+$('bln').value+1).padStart(2,'0');
+const bulanIni=()=>data.tx.filter(t=>t.tgl.startsWith(periode())).sort((a,b)=>a.tgl.localeCompare(b.tgl));
+const ket=t=>t.jenis==='transfer'?`Transfer ke ${t.ke}`:t.item;
+
+function render(){
+  const s=saldo(),h=hari();
+  $('total').textContent=rp(W.reduce((n,w)=>n+s[w],0));
+  $('minggu').textContent=`Pengeluaran minggu ke-${mg(h)} ${B[+h.slice(5,7)-1]}: `+rp(jumlah(data.tx.filter(t=>t.tgl.startsWith(h.slice(0,7))&&mg(t.tgl)===mg(h)),'keluar'));
+  $('dompet').innerHTML=W.map(w=>`<div class="dompet">${w}<b class="${s[w]<0?'out':''}">${rp(s[w])}</b></div>`).join('');
+  const L=bulanIni(),m=jumlah(L,'masuk'),k=jumlah(L,'keluar');
+  $('ringkas').textContent=`Masuk ${rp(m)}, keluar ${rp(k)}, selisih ${rp(m-k)}`;
+  let html='';
+  for(let i=5;i>0;i--){
+    const g=L.filter(t=>mg(t.tgl)===i).reverse();
+    if(!g.length)continue;
+    html+=`<h2 style="margin-top:16px">Minggu ke-${i} (keluar ${rp(jumlah(g,'keluar'))})</h2><table>`+g.map(t=>`<tr><td>${+t.tgl.slice(8)}</td><td>${esc(ket(t))}<br><small>${esc(t.kat||t.jenis)}, ${t.dompet}</small></td><td class="n ${t.jenis==='masuk'?'in':t.jenis==='keluar'?'out':''}">${rp(t.nom)}</td><td class="n"><button data-e="${esc(t.id)}">Edit</button> <button data-h="${esc(t.id)}">Hapus</button></td></tr>`).join('')+'</table>';
+  }
+  $('riwayat').innerHTML=html||'<p>Belum ada transaksi di bulan ini. Catat lewat formulir di atas.</p>';
+  const per=Object.keys(K).map(c=>jumlah(L.filter(t=>t.kat===c),'keluar'));
+  if(window.Chart){
+    chart?.destroy();
+    if(k)chart=new Chart($('grafik'),{type:'doughnut',data:{labels:Object.keys(K).map((c,i)=>`${c} (${Math.round(per[i]/k*100)}%)`),datasets:[{data:per,backgroundColor:['#0f8b7e','#e0a100','#d1495b','#4a6fa5']}]},options:{maintainAspectRatio:false,animation:false,plugins:{legend:{position:'bottom',labels:{color:getComputedStyle(document.body).color}}}}});
+  }
+}
+
+function aturForm(){
+  const j=$('jenis').value;
+  document.querySelectorAll('.k').forEach(e=>e.classList.toggle('hide',j!=='keluar'));
+  document.querySelector('.t').classList.toggle('hide',j!=='transfer');
+  const manual=j==='masuk'||(j==='keluar'&&$('item').value==='Lainnya (Tulis Manual)');
+  document.querySelector('.m').classList.toggle('hide',!manual);
+  $('ket').required=manual;
+  $('lblDompet').textContent=j==='masuk'?'Masuk ke dompet':'Sumber dompet';
+}
+function isiItem(){$('item').innerHTML=opsi([...K[$('kat').value],'Lainnya (Tulis Manual)']);aturForm()}
+function reset(){
+  editId=null;$('nom').value=$('ket').value='';
+  $('judulForm').textContent='Catat transaksi';$('batal').classList.add('hide');aturForm();
+}
+function formAwal(){
+  $('fa').innerHTML=W.map(w=>`<label>${w}<input type="number" step="1" name="${w}" value="${+data.awal[w]||0}"></label>`).join('')+'<div class="row"><button class="p">Simpan saldo awal</button></div>';
+}
+function simpanLokal(){
+  try{localStorage.setItem('kas',JSON.stringify(data));}
+  catch{alert('Penyimpanan browser gagal. Segera lakukan Backup JSON.')}
+}
+function ubah(){simpanLokal();render()}
+
+$('f').onsubmit=e=>{
+  e.preventDefault();
+  const j=$('jenis').value,nom=Math.round(+$('nom').value),asal=$('asal').value;
+  if(!(nom>0))return alert('Nominal harus lebih dari 0.');
+  if(j==='transfer'&&asal===$('ke').value)return alert('Dompet asal dan tujuan harus berbeda.');
+  const manual=!document.querySelector('.m').classList.contains('hide');
+  const t={id:editId||Date.now()+'-'+Math.random().toString(36).slice(2),jenis:j,tgl:$('tgl').value,dompet:asal,nom,
+    ke:j==='transfer'?$('ke').value:'',kat:j==='keluar'?$('kat').value:'',
+    item:j==='transfer'?'':manual?$('ket').value.trim():$('item').value};
+  const lama=data.tx;
+  data.tx=[...lama.filter(x=>x.id!==editId),t];
+  if(j!=='masuk'&&saldo()[asal]<0&&!confirm(`Saldo ${asal} akan minus. Tetap simpan?`)){data.tx=lama;return}
+  $('bln').value=+t.tgl.slice(5,7)-1;$('thn').value=t.tgl.slice(0,4);
+  reset();ubah();
+};
+$('riwayat').onclick=e=>{
+  const {e:ed,h}=e.target.dataset;
+  if(h&&confirm('Hapus transaksi ini?')){data.tx=data.tx.filter(t=>t.id!==h);if(h===editId)reset();ubah()}
+  if(ed){
+    const t=data.tx.find(x=>x.id===ed);
+    $('jenis').value=t.jenis;$('tgl').value=t.tgl;$('asal').value=t.dompet;$('nom').value=t.nom;
+    if(t.ke)$('ke').value=t.ke;
+    if(t.kat){$('kat').value=t.kat;isiItem();$('item').value=K[t.kat].includes(t.item)?t.item:'Lainnya (Tulis Manual)'}
+    $('ket').value=t.item;editId=ed;aturForm();
+    $('judulForm').textContent='Edit transaksi';$('batal').classList.remove('hide');
+    $('f').scrollIntoView();
+  }
+};
+$('fa').onsubmit=e=>{e.preventDefault();W.forEach(w=>data.awal[w]=Math.round(+e.target[w].value||0));ubah()};
+
+function laporan(){
+  const L=bulanIni(),p=periode(),s=saldo(p+'-31'),out=L.filter(t=>t.jenis==='keluar');
+  const m=jumlah(L,'masuk'),k=jumlah(L,'keluar');
+  const tabel=(head,rows)=>`<table><thead><tr>${head.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`;
+  const baris=(a,b)=>`<tr><td>${a}</td><td class="n">${b}</td></tr>`;
+  const head=['Tanggal','Minggu ke-','Kategori','Item/Keterangan','Dompet','Nominal'];
+  const tr=t=>`<tr><td>${t.tgl.split('-').reverse().join('/')}</td><td>${mg(t.tgl)}</td><td>${esc(t.kat||(t.jenis==='masuk'?'Pemasukan':'Transfer'))}</td><td>${esc(ket(t))}</td><td>${t.dompet}</td><td class="n">${rp(t.nom)}</td></tr>`;
+  const sub=(label,n)=>`<tr><th colspan="5">${label}</th><th class="n">${rp(n)}</th></tr>`;
+  const rinci=Object.keys(K).map(c=>{const g=out.filter(t=>t.kat===c);return g.length?g.map(tr).join('')+sub('Subtotal '+esc(c),jumlah(g,'keluar')):''}).join('');
+  const lain=L.filter(t=>t.jenis!=='keluar');
+  $('laporan').innerHTML=`<h1>LAPORAN KEUANGAN PRIBADI BULANAN</h1>
+  <p>Nama: M. Najib Dwi Chandra<br>Periode: ${B[+$('bln').value]} ${$('thn').value}<br>Tanggal Cetak: ${new Date().toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'})}</p>
+  <h2>Ringkasan saldo akhir</h2>${tabel(['Uraian','Jumlah'],W.map(w=>baris('Saldo '+w,rp(s[w]))).join('')+baris('Total saldo',rp(W.reduce((n,w)=>n+s[w],0)))+baris('Total Pemasukan',rp(m))+baris('Total Pengeluaran',rp(k))+baris('Selisih (Sisa Bersih)',rp(m-k)))}
+  <h2>Pengeluaran per minggu</h2>${tabel(['Minggu','Jumlah'],[1,2,3,4,5].map(i=>baris('Minggu ke-'+i,rp(jumlah(out.filter(t=>mg(t.tgl)===i),'keluar')))).join(''))}
+  <h2>Rincian pengeluaran per kategori</h2>${tabel(head,rinci?rinci+sub('Total pengeluaran',k):'<tr><td colspan="6">Tidak ada pengeluaran.</td></tr>')}
+  ${lain.length?'<h2>Pemasukan dan transfer</h2>'+tabel(head,lain.map(tr).join('')):''}
+  <div class="ttd">Mengetahui,<div></div><b><u>M. Najib Dwi Chandra</u></b></div>`;
+}
+window.onbeforeprint=laporan;
+$('cetak').onclick=()=>{laporan();window.print()};
+
+function unduh(nama,isi,tipe){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([isi],{type:tipe}));a.download=nama;a.click();
+}
+$('json').onclick=()=>unduh(`backup-kas-${hari()}.json`,JSON.stringify(data),'application/json');
+$('csv').onclick=()=>{
+  const q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+  unduh(`kas-${hari()}.csv`,'\ufeff'+[['tanggal','jenis','kategori','item','dompet','ke','nominal'],...data.tx.map(t=>[t.tgl,t.jenis,t.kat,t.item,t.dompet,t.ke,t.nom])].map(r=>r.map(q).join(';')).join('\n'),'text/csv');
+};
+$('pilih').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  try{
+    const d=JSON.parse(await e.target.files[0].text());
+    const sah=d.awal&&W.every(w=>Number.isFinite(d.awal[w]))&&d.tx.every(t=>/^\d{4}-\d\d-\d\d$/.test(t.tgl)&&W.includes(t.dompet)&&Number.isFinite(t.nom)&&['masuk','keluar','transfer'].includes(t.jenis)&&(t.jenis!=='transfer'||W.includes(t.ke)));
+    if(!sah)throw 0;
+    if(confirm('Ganti semua data dengan isi backup?')){data=d;formAwal();reset();ubah()}
+  }catch{alert('File backup tidak valid.')}
+  e.target.value='';
+};
+
+$('asal').innerHTML=$('ke').innerHTML=opsi(W);$('ke').selectedIndex=2;
+$('kat').innerHTML=opsi(Object.keys(K));
+$('bln').innerHTML=B.map((b,i)=>`<option value="${i}">${b}</option>`).join('');
+$('bln').value=new Date().getMonth();$('thn').value=new Date().getFullYear();$('tgl').value=hari();
+$('jenis').onchange=$('item').onchange=aturForm;$('kat').onchange=isiItem;
+$('bln').onchange=$('thn').onchange=render;$('batal').onclick=reset;
+isiItem();formAwal();render();
+</script></body></html>
